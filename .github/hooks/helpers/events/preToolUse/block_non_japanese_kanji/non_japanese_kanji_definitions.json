@@ -1,0 +1,5 @@
+{
+  "excludedFilePatterns": [
+    "(?i)(?:^|[/._-])zh(?:[-_](?:hans|hant|cn|tw|hk|sg|mo))?(?:[/._-]|$)"
+  ]
+}
