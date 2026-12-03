@@ -77,9 +77,22 @@ hookの信頼は、上の初回セットアップの代わりにCLIの `/hooks` 
 |`PostToolUse`|`postToolUse`|非ゼロ終了のシェルも含む。出力の文字列を `toolResult.textResultForLlm` に渡す。|
 |`Stop`|`agentStop`|親の履歴と最終応答を検査する。|
 
-`SubagentStop` は対象外とし、登録・変換しない。共通の `agentStop` hookはサブエージェントの停止を対象外としているため、停止時の検査は親の `Stop` だけで実行する。
+## 対応していないイベント
+次のCopilot SDKのイベントは変換しない。このイベントに登録したhookは、Codexでは実行されない。該当するhookは [発動フロー](../.github/README.md#発動フロー) の表で、イベントごとに確認できる。
 
-`PostToolUseFailure` と `userPromptTransformed` に対応するイベントは登録しない。このため、失敗の繰り返し検出と変換後プロンプトの記録はCodexでは働かない。承認を代行する `PermissionRequest` も登録しない。
+|Copilot SDK|理由|Codexで働かない機能|
+|--|--|--|
+|`postToolUseFailure`|Codexにツールの失敗を通知するイベントがない。Bashの非ゼロ終了は `PostToolUse` で通知されるため、`postToolUse` として渡す。|失敗の繰り返しの検出。|
+|`userPromptTransformed`|Codexに相当するイベントがない。|デバッグモードでの、変換後のプロンプトの記録。|
+|`permissionRequest`|Codexにも `PermissionRequest` はあるが、登録しない。Codexでは承認が必要なリクエスト（シェルの権限昇格・ネットワークの承認など）だけで発動し、Copilotとは対象が異なる。ツールの承認は、Codexの承認・サンドボックスの設定で扱う。|読み取り専用のコマンドの自動承認。承認確認はCodexの設定のとおりに出る。preToolUseの拒否はこれと関係なく働く。|
+
+Codexのイベントのうち、次のものは登録しない。
+
+|Codex|理由|
+|--|--|
+|`SubagentStop`|共通の `agentStop` hookはサブエージェントの停止を対象外としているため、停止時の検査は親の `Stop` だけで実行する。|
+|`PermissionRequest`|上の表の `permissionRequest` のとおり。|
+|`PreCompact`・`PostCompact`・`PreModelRequest`・`PostModelRequest`・`Interrupt`・`SessionEnd`|Copilot SDKのイベントに対応させるhookがない。|
 
 ## 入力と実行
 - `session_id`、`cwd`、現在時刻を `sessionId`、`cwd`、`timestamp` に変換する。UUIDでないセッションIDは名前ベースUUIDに変換する。
@@ -120,11 +133,11 @@ hookの信頼は、上の初回セットアップの代わりにCLIの `/hooks` 
 ## 変更するとき
 1. 公式ガイドでイベント・入出力・起動方法を確認し、履歴を扱う場合は公開ソースの保存形式も確認する。
 2. Codex固有の変換はアダプターに加える。共通hookにはCodex専用の分岐を加えない。
-3. イベントを増減した場合は `hooks.json` と上表を合わせる。
+3. イベントを増減した場合は `hooks.json` と、[イベントの対応](#イベントの対応)・[対応していないイベント](#対応していないイベント) の表を合わせる。Copilot SDKのイベントを使うhookを初めて追加したときも、そのイベントを変換するかを決め、変換しない場合は [対応していないイベント](#対応していないイベント) の表に加える。
 4. `python3 .github/hooks/helpers/runner/test_run_codex_hook.py`、`python3 .github/hooks/helpers/runner/test_setup_codex_hooks.py`、`python3 .github/hooks/tests/test_all_hooks.py`、`python3 .github/hooks/tests/test_hook_configurations.py` を実行する。Windowsでは `python` を使う。
 
 ## 確認した公式情報
-- [Hooksガイド](https://learn.chatgpt.com/docs/hooks)：イベント、設定探索、信頼、OS別コマンド、入出力、履歴の非安定性。
+- [Hooksガイド](https://learn.chatgpt.com/docs/hooks)：イベント（`PermissionRequest` の発動条件を含む）、設定探索、信頼、OS別コマンド、入出力、履歴の非安定性。
 - [CLIのhook信頼保存](https://github.com/openai/codex/blob/ee344ca9458351a6ea102795fa73110ad3ede5dc/codex-rs/tui/src/hooks_rpc.rs)：`hooks/list` と `config/batchWrite` による `trusted_hash` の永続化。
 - [プロジェクト信頼の照合](https://github.com/openai/codex/blob/ee344ca9458351a6ea102795fa73110ad3ede5dc/codex-rs/config/src/loader/mod.rs)：cloneの信頼判定とWindowsの設定キーの正規化。
 - [コードモードのhookテスト](https://github.com/openai/codex/blob/ee344ca9458351a6ea102795fa73110ad3ede5dc/codex-rs/core/tests/suite/hooks.rs) と [CommandExecutionItem](https://github.com/openai/codex/blob/ee344ca9458351a6ea102795fa73110ad3ede5dc/codex-rs/protocol/src/items.rs)：内部ツールへのhook適用と、停止時に復元する実行項目。
