@@ -93,9 +93,20 @@ agentStopのhookは [read_transcript_events](../.github/hooks/helpers/utilities/
 - [debug_add_response_footer](../.github/hooks/helpers/events/agentStop/debug_add_response_footer/README.md) は、フッターの後の空行まで照合する。Claude Codeの最終応答は末尾の空行を持たないため、フッターが正しく付いても、上限の回数まで差し戻しが繰り返される。
 - [load_copilot_instructions](../.github/hooks/helpers/events/sessionStart/load_copilot_instructions/README.md) が渡す指示は、[CLAUDE.md](../CLAUDE.md) が読むよう指示するものと同じ内容で、重複する。
 
-### 対象外
-- `userPromptTransformed`：Claude Codeに相当するイベントがない。
-- `SubagentStop`：Copilotでも、agentStopのhookはサブエージェントの停止を対象外としている。
+### 対応していないイベント
+次のCopilot SDKのイベントは変換しない。このイベントに登録したhookは、Claude Codeでは実行されない。該当するhookは [発動フロー](../.github/README.md#発動フロー) の表で、イベントごとに確認できる。
+
+|Copilot SDK|理由|Claude Codeで働かない機能|
+|--|--|--|
+|`userPromptTransformed`|Claude Codeに相当するイベントがない。|デバッグモードでの、変換後のプロンプトの記録。|
+|`permissionRequest`|Claude Codeにも `PermissionRequest` はあるが、変換しない。ツールの承認は、Claude Codeの権限設定（`settings.json` の `permissions`）で扱う。|読み取り専用のコマンドの自動承認。承認確認はClaude Codeの権限設定のとおりに出る。preToolUseの拒否はこれと関係なく働く。|
+
+Claude Codeのイベントのうち、Copilotのhookと対応しうるのに登録しないものは次のとおり。
+
+|Claude Code|理由|
+|--|--|
+|`SubagentStop`|Copilotでも、agentStopのhookはサブエージェントの停止を対象外としている。|
+|`PermissionRequest`|上の表の `permissionRequest` のとおり。|
 
 ### 前提条件
 - Git・Pythonの前提は [.github/README.md](../.github/README.md#前提条件) のとおり。
@@ -121,3 +132,4 @@ Windows、macOS、VS CodeのSession Target `Claude` では確認していない�
 ### 変更するとき
 - hookの追加・削除・変更では、ここは変更しない。手順は [create-hook](../.github/skills/create-hook/SKILL.md)・[update-hook](../.github/skills/update-hook/SKILL.md) のとおり。
 - 新しいイベントやツールに対応するときは、アダプターの対応表（`_EVENT_NAMES`・`_TOOL_NAMES`）、`settings.json`、テスト、このREADMEを更新する。
+- Copilot SDKのイベントを使うhookを初めて追加したときは、そのイベントをアダプターで変換するかを決める。変換しない場合は、[対応していないイベント](#対応していないイベント) の表に加える。
