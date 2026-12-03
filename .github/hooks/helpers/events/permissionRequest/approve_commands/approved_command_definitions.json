@@ -1,0 +1,26 @@
+[
+  {
+    "name": "file listing and reading",
+    "pattern": "(?:ls|pwd|cat|head|tail|wc|stat|du|df|which)(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^\\s\"'])+)*"
+  },
+  {
+    "name": "text search",
+    "pattern": "(?!.*\\s(?:--pre)(?:[=\\s]|$))(?:grep|egrep|fgrep|rg)(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^\\s\"'])+)*"
+  },
+  {
+    "name": "find without actions",
+    "pattern": "(?!.*\\s(?:-exec)(?:[=\\s]|$))(?!.*\\s(?:-execdir)(?:[=\\s]|$))(?!.*\\s(?:-ok)(?:[=\\s]|$))(?!.*\\s(?:-okdir)(?:[=\\s]|$))(?!.*\\s(?:-delete)(?:[=\\s]|$))(?!.*\\s(?:-fprint)(?:[=\\s]|$))(?!.*\\s(?:-fprint0)(?:[=\\s]|$))(?!.*\\s(?:-fprintf)(?:[=\\s]|$))(?!.*\\s(?:-fls)(?:[=\\s]|$))find(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^\\s\"'])+)*"
+  },
+  {
+    "name": "git read-only subcommands",
+    "pattern": "(?!.*\\s(?:--output)(?:[=\\s]|$))(?!.*\\s(?:--ext-diff)(?:[=\\s]|$))git(?:\\s+(?:--no-pager|--no-optional-locks|-C\\s+(?:\"[^\"]*\"|'[^']*'|[^\\s\"'])+))*\\s+(?:status|log|diff|show|blame|rev-parse|ls-files|shortlog|describe)(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^\\s\"'])+)*"
+  },
+  {
+    "name": "git branch and remote listing",
+    "pattern": "git(?:\\s+(?:--no-pager|--no-optional-locks|-C\\s+(?:\"[^\"]*\"|'[^']*'|[^\\s\"'])+))*\\s+(?:branch(?:\\s+(?:-a|-r|-v|-vv|--all|--remotes|--list|--show-current|--merged|--no-merged))*|remote(?:\\s+-v)?)"
+  },
+  {
+    "name": "PowerShell read-only cmdlets",
+    "pattern": "(?i:Get-ChildItem|Get-Content|Get-Location|Get-Item|Select-String|Test-Path|Resolve-Path)(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^\\s\"'])+)*"
+  }
+]

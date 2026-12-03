@@ -42,6 +42,12 @@ class WriteHookOutputTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(_capture(name, '理由: a'), expected)
 
+    def test_writes_allow_behavior(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            _utility.write_allow_behavior()
+        self.assertEqual(stdout.getvalue(), '{"behavior":"allow"}\n')
+
     def test_escapes_json_special_characters(self):
         # 改行・引用符・バックスラッシュはエスケープし、出力を1行に保つ。
         self.assertEqual(

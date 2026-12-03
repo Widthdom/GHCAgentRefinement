@@ -28,6 +28,11 @@ def write_deny_decision(reason):
     _write({'permissionDecision': 'deny', 'permissionDecisionReason': reason})
 
 
+def write_allow_behavior():
+    # permissionRequest：ツール呼び出しを承認し、ユーザーへの確認を含む通常の承認フローを省く。
+    _write({'behavior': 'allow'})
+
+
 def write_block_decision(reason):
     # agentStop：応答の終了を差し戻し、reasonを次の指示としてエージェントに渡す。
     _write({'decision': 'block', 'reason': reason})
