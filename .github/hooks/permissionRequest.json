@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "hooks": {
+    "permissionRequest": [
+      {
+        "type": "command",
+        "matcher": "(?:functions\\.)?(?:bash|powershell)",
+        "bash": "python3 .github/hooks/helpers/runner/run_hook.py .github/hooks/helpers/events/permissionRequest/approve_commands/approve_commands.py",
+        "powershell": "python .github/hooks/helpers/runner/run_hook.py .github/hooks/helpers/events/permissionRequest/approve_commands/approve_commands.py",
+        "timeoutSec": 10
+      }
+    ]
+  }
+}
