@@ -2,6 +2,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,9 @@ if mode == 'malformed':
 if mode == 'timeout':
     time.sleep(60)
     sys.exit(1)
+if mode == 'linger':
+    with open(os.path.join(base, 'server.pid'), 'w', encoding='utf-8', newline='\\n') as file:
+        file.write(str(os.getpid()))
 with open(state_path, encoding='utf-8') as file:
     state = json.load(file)
 def merge(target, values):
@@ -102,6 +106,23 @@ for line in sys.stdin.buffer:
         response = {'id': request['id'], 'result': result}
     print(json.dumps({'method': 'notification'}), flush=True)
     print(json.dumps(response), flush=True)
+if mode == 'linger':
+    time.sleep(60)
+'''
+# Windowsのnpm版の `codex.CMD`（cmd.exe）と同じく、app-serverを孫プロセスとして起動し、終了を待つ。
+# このプロセスを止めても孫プロセスは残り、出力パイプを開いたままにする。
+# 孫プロセスの標準エラーは捨てる。テストが受け取る標準エラーを孫プロセスが開いたままにすると、テストが孫プロセスの終了を待つため。
+_FAKE_LAUNCHER = '''import subprocess, sys
+sys.exit(subprocess.call([sys.executable, *sys.argv[1:]], stdin=sys.stdin, stdout=sys.stdout, stderr=subprocess.DEVNULL))
+'''
+# 起動・初期化したapp-serverを後片付けし、戻ってきたら stopped を出力する。
+_SERVER_DRIVER = '''import sys
+sys.path.insert(0, sys.argv[1])
+import setup_codex_hooks
+setup_codex_hooks._SHUTDOWN_SECONDS = float(sys.argv[2])
+with setup_codex_hooks._server(sys.argv[3], [sys.executable, *sys.argv[4:]]):
+    pass
+print('stopped', flush=True)
 '''
 
 
@@ -224,6 +245,40 @@ class SetupCodexHooksTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, expected):
                     with _setup._server(self.__root, [sys.executable, self.__fake], timeout=0.2):
                         self.fail('initialization should fail')
+
+    def __stop_with_launcher(self):
+        launcher = os.path.join(self.__temporary, 'fake-launcher.py')
+        with open(launcher, 'w', encoding='utf-8', newline='\n') as file:
+            file.write(_FAKE_LAUNCHER)
+        command = [sys.executable, '-c', _SERVER_DRIVER, os.path.dirname(_script), '1', self.__root, launcher, self.__fake]
+        # 後片付けが止まった場合に、テストが止まらないよう上限を設ける。
+        return subprocess.run(command, capture_output=True, timeout=30, check=False)
+
+    def test_stop_ends_server_started_through_launcher(self):
+        result = self.__stop_with_launcher()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), b'stopped')
+        self.assertIn('initialize', [r['method'] for r in self.__requests()])
+
+    def test_stop_returns_when_grandchild_keeps_output_open(self):
+        self.__mode('linger')
+        self.addCleanup(self.__kill_lingering_server)
+        result = self.__stop_with_launcher()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), b'stopped')
+
+    def __kill_lingering_server(self):
+        path = os.path.join(self.__temporary, 'server.pid')
+        if not os.path.exists(path):
+            return
+        with open(path, encoding='utf-8') as file:
+            pid = int(file.read())
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError as ex:
+            # 既に終了したプロセスは止める必要がない。それ以外の失敗はテストの失敗として扱う。
+            if not isinstance(ex, ProcessLookupError) and getattr(ex, 'winerror', None) != 87:
+                raise
 
     def test_cli_help_does_not_require_codex(self):
         result = subprocess.run([sys.executable, _script, '--help'], capture_output=True, timeout=10, check=False,
