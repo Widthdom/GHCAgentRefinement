@@ -395,13 +395,13 @@ flowchart TB
     codex -. "読込" .-> codexSettings
     claude -- "command" --> claudeSh
     claudeSh -- "exec" --> claudeAdapter
-    claudeAdapter -- "プロセス内で呼出<br/>（import）" --> runtime
+    claudeAdapter -- "中の関数を個別に呼出<br/>（import・同一プロセス）" --> runtime
     codex -- "command / commandWindows" --> codexAdapter
-    codexAdapter -- "プロセス内で呼出<br/>（import）" --> runtime
+    codexAdapter -- "中の関数を個別に呼出<br/>（import・同一プロセス）" --> runtime
     runtime -. "読込" .-> definitions
-    runtime -- "プロセス内で呼出<br/>（import）" --> runner
+    runtime -- "main関数だけを呼出<br/>（import・同一プロセス）" --> runner
 
-    runner -- "プロセス内で実行<br/>（runpy.run_path）" --> hookScript
+    runner -- "ファイル全体を<br/>スクリプトとして実行<br/>（runpy.run_path・同一プロセス）" --> hookScript
     runner -- "起動・機能を記録" --> activity
 ```
 
