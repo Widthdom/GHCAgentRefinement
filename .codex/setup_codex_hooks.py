@@ -18,6 +18,8 @@ from typing import cast
 _script_directory = os.path.dirname(os.path.abspath(__file__))
 _repository_root = os.path.dirname(_script_directory)
 _TIMEOUT_SECONDS = 30
+# app-serverの終了と受信スレッドの終了を待つ時間。
+_SHUTDOWN_SECONDS = 5
 
 
 class _AppServer:
@@ -69,30 +71,50 @@ class _AppServer:
             return message['result']
 
     def finish(self):
-        self.__reader.join(timeout=5)
+        # 受信スレッドが終わったかを返す。
+        self.__reader.join(timeout=_SHUTDOWN_SECONDS)
+        return not self.__reader.is_alive()
+
+
+def _stop(process):
+    # stdinを閉じると、app-serverは入力の終わりを受けて自分で終了する。
+    # Windowsのnpm版は `codex.CMD`（cmd.exe）経由で起動され、terminate・killはcmd.exeしか止めず、
+    # 孫のcodexが残るため、先に自分で終了させる。
+    try:
+        process.stdin.close()
+    except OSError as ex:
+        print(f'Failed to close Codex app-server stdin: {ex}', file=sys.stderr)
+    try:
+        process.wait(timeout=_SHUTDOWN_SECONDS)
+        return
+    except subprocess.TimeoutExpired:
+        process.terminate()
+    try:
+        process.wait(timeout=_SHUTDOWN_SECONDS)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=_SHUTDOWN_SECONDS)
 
 
 @contextmanager
 def _server(root, codex, timeout=_TIMEOUT_SECONDS):
     command = [*codex, 'app-server']
-    with subprocess.Popen(command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
-        client = _AppServer(process, timeout)
-        try:
-            client.request('initialize', {
-                'clientInfo': {'name': 'ghc-hook-setup', 'version': '1.0'},
-                'capabilities': {'experimentalApi': True},
-            })
-            client.notify('initialized')
-            yield client
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
-            client.finish()
+    process = subprocess.Popen(command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    client = _AppServer(process, timeout)
+    try:
+        client.request('initialize', {
+            'clientInfo': {'name': 'ghc-hook-setup', 'version': '1.0'},
+            'capabilities': {'experimentalApi': True},
+        })
+        client.notify('initialized')
+        yield client
+    finally:
+        _stop(process)
+        # 孫プロセスが出力パイプを開いたまま残ると、受信スレッドは読み取りで止まり続ける。
+        # その読み取り中のstdoutを閉じると、読み取りのロックを待って止まるため、受信スレッドが終わった場合だけ閉じる。
+        # 閉じなかったパイプはプロセスの終了時に閉じられる。受信スレッドはデーモンのため終了を妨げない。
+        if client.finish():
+            process.stdout.close()
 
 
 def _signature(hook):
