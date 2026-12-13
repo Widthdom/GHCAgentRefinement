@@ -21,11 +21,23 @@ def _invoke_hook_input(input_json):
     return completed.returncode, completed.stdout.decode('utf-8'), completed.stderr.decode('utf-8')
 
 
-_expected_system_message = (
-    "This session is using the VS Code Local harness. Open the Agents window, create a new session, "
-    "and select Copilot as the Session Target to use this repository's Copilot CLI-compatible hooks. "
-    "Continue this task in that new session."
-)
+_expected_output = {
+    'systemMessage': (
+        "This session is using the VS Code Local harness. Open the Agents window, create a new session, "
+        "and select Copilot as the Session Target to use this repository's Copilot CLI-compatible hooks. "
+        "Continue this task in that new session."
+    ),
+    # Local harnessがエージェントに渡すのは、hookEventNameが一致するhookSpecificOutputのadditionalContextだけ。
+    'hookSpecificOutput': {
+        'hookEventName': 'SessionStart',
+        'additionalContext': (
+            "This session is running in the VS Code Local harness, where this repository's Copilot CLI-compatible hooks "
+            "do not work correctly and hook errors can block tool calls. In your first response, before doing any work, "
+            "tell the user to open the Agents window, create a new session with Copilot selected as the Session Target, "
+            "and continue the task in that new session."
+        ),
+    },
+}
 
 _valid_cases = [
     {
@@ -117,7 +129,7 @@ class CheckTargetSessionTests(unittest.TestCase):
                         parsed_output = json.loads(output)
                     except ValueError as ex:
                         raise AssertionError(f"Failed to parse stdout as JSON for '{case['Name']}': {ex}. stdout: {output}") from None
-                    if parsed_output != {'systemMessage': _expected_system_message}:
+                    if parsed_output != _expected_output:
                         raise AssertionError(f"Unexpected JSON output for '{case['Name']}': {parsed_output}")
                     if output.rstrip('\r\n') != json.dumps(parsed_output, ensure_ascii=False, separators=(',', ':')):
                         raise AssertionError(f"Expected compact single-line JSON for '{case['Name']}': {output!r}")
