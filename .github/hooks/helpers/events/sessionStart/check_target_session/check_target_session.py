@@ -15,6 +15,20 @@ sys.path[:0] = [
 import read_hook_input as _hook_input
 import write_hook_output as _hook_output
 
+# ユーザーに表示する案内。
+_SYSTEM_MESSAGE = (
+    "This session is using the VS Code Local harness. Open the Agents window, create a new session, "
+    "and select Copilot as the Session Target to use this repository's Copilot CLI-compatible hooks. "
+    "Continue this task in that new session."
+)
+# エージェントに渡す案内。ユーザーが警告を見落としても、エージェントが応答で伝えるようにする。
+_ADDITIONAL_CONTEXT = (
+    "This session is running in the VS Code Local harness, where this repository's Copilot CLI-compatible hooks "
+    "do not work correctly and hook errors can block tool calls. In your first response, before doing any work, "
+    "tell the user to open the Agents window, create a new session with Copilot selected as the Session Target, "
+    "and continue the task in that new session."
+)
+
 
 def main():
     _hook_output.configure_output_streams()
@@ -41,14 +55,17 @@ def main():
         return 0
 
     # JSONを構築して標準出力する。
+    # VS Code Local harness は、systemMessage をユーザーへの警告として表示するだけで、エージェントには渡さない。
+    # エージェントに渡るのは hookSpecificOutput.additionalContext だけのため、同じ案内を両方に出力する。
+    # 出力はLocal harnessだけが受け取るため、Copilot SDKの形式（write_hook_output）ではなくLocal harnessの形式で書く。
     # separators=(',', ':')：項目間やキーと値の間に余分な空白を入れない。（出力をコンパクトにするための指定で、省略してもJSONとしては正しく伝わる。）
     # 引用符・バックスラッシュ・改行など、JSONとして必要なエスケープは、ensure_asciiの指定によらずjson.dumpsが常に行う。
     print(json.dumps({
-        'systemMessage': (
-            "This session is using the VS Code Local harness. Open the Agents window, create a new session, "
-            "and select Copilot as the Session Target to use this repository's Copilot CLI-compatible hooks. "
-            "Continue this task in that new session."
-        ),
+        'systemMessage': _SYSTEM_MESSAGE,
+        'hookSpecificOutput': {
+            'hookEventName': 'SessionStart',
+            'additionalContext': _ADDITIONAL_CONTEXT,
+        },
     }, ensure_ascii=False, separators=(',', ':')))
     return 0
 
