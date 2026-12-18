@@ -364,6 +364,8 @@ flowchart LR
 ### hookの起動方式
 hook定義JSON（`.github/hooks/<イベント名>.json`・`.github/hooks/-repo-<イベント名>.json`）では、各hookの実行スクリプトを直接起動せず、[hook runner](./hooks/helpers/runner/README.md)（[run_hook.py](./hooks/helpers/runner/run_hook.py)）の引数に渡して起動する。ランナーはhookを自身のプロセス内で実行し、どのhookが起動・機能したかを記録する。Claude Code・Codexでは、イベントごとに1つだけ登録したアダプターがhook定義JSONを読み、各hookをランナー経由で定義順に実行する。[check_python](./hooks/helpers/events/sessionStart/check_python/README.md) と [block_commands](./hooks/helpers/events/preToolUse/block_commands/README.md) だけは、Pythonがない・古い環境でも動く必要があるため、ランナーを通さずシェルスクリプトを直接起動する。
 
+hookの起動を記録しなくてよい構成（このリポジトリを元にした別ソリューションなど）では、hook定義JSONで実行スクリプトを `python3 <実行スクリプト>` のように直接起動してもよい。アダプターはこの形の定義を、ランナーを通さず [run_hook_script.py](./hooks/helpers/runner/run_hook_script.py) で自身のプロセス内で実行し、記録しない。ランナー（run_hook.py）と記録用のutilityは不要になる。詳細は [hook runner README](./hooks/helpers/runner/README.md#記録せずに直接起動する) を参照。
+
 ```mermaid
 flowchart TB
     subgraph hosts["ホスト"]
@@ -385,11 +387,13 @@ flowchart TB
     claudeSettings[/"<b><i><u>hooks定義</u></i></b><br/>.claude/settings.json"/]
     codexSettings[/"<b><i><u>hooks定義</u></i></b><br/>.codex/hooks.json"/]
     runner["<b><i><u>ランナー</u></i></b><br/>run_hook.py"]
+    scriptRunner["<div style='width: 128px; font-size: 12px'>run_hook_script.py</div>"]
     hookScript["<div style='text-align: left; width: 320px; font-size: 12px'>・.github/hooks/helpers/events/<br/>      &lt;イベント名&gt;/&lt;hook名&gt;/&lt;hook名&gt;.py<br/>・.github/hooks/helpers/-repo-events/<br/>      &lt;イベント名&gt;/&lt;hook名&gt;/&lt;hook名&gt;.py</div>"]
     activity[("<b><i><u>hooks実行記録DB</u></i></b><div style='text-align: left; width: 176px; font-size: 12px'>&lt;一時フォルダー&gt;/<br/>  ghc_agent_refinement/<br/>    hook_states/<br/>      hook_activity/<br/>        &lt;セッションID&gt;.sqlite3</div>")]
 
     ghc -. "読込" .-> definitions
     ghc -- "bash / powershell" --> runner
+    ghc -- "bash / powershell<br/>（直接起動の定義のとき）" --> hookScript
 
     claude -. "読込" .-> claudeSettings
     codex -. "読込" .-> codexSettings
@@ -400,8 +404,10 @@ flowchart TB
     codexAdapter -- "中の関数を個別に呼出<br/>（import・同一プロセス）" --> runtime
     runtime -. "読込" .-> definitions
     runtime -- "main関数だけを呼出<br/>（import・同一プロセス）" --> runner
+    runtime -- "直接起動の定義のとき<br/>中の関数を個別に呼出<br/>（import・同一プロセス・記録なし）" --> scriptRunner
 
-    runner -- "ファイル全体を<br/>スクリプトとして実行<br/>（runpy.run_path・同一プロセス）" --> hookScript
+    runner -- "中の関数を個別に呼出<br/>（import・同一プロセス）" --> scriptRunner
+    scriptRunner -- "ファイル全体を<br/>スクリプトとして実行<br/>（runpy.run_path・同一プロセス）" --> hookScript
     runner -- "起動・機能を記録" --> activity
 ```
 

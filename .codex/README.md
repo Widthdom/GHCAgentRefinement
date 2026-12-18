@@ -109,6 +109,19 @@ Codexのイベントのうち、次のものは登録しない。
 - `functions.exec` のコードモードでも、対応版のCodexは内部の個々のツールに `PreToolUse` / `PostToolUse` を通知する。シェルなら `Bash` とコマンド、編集なら `apply_patch` とパッチを上と同じ経路で処理する。アダプターで外側のJavaScriptをシェルとみなしたり、文字列解析して内部呼び出しを推定したりしない。
 - hook定義の読み込みと実行は、Claude Codeのアダプターと共通（[共通の実行](../.github/hooks/helpers/runner/README.md#共通の実行)）。
 
+## ランナーを通すかどうか
+各hookをhookランナー（[run_hook.py](../.github/hooks/helpers/runner/run_hook.py)）経由で実行して起動・機能を記録するかどうかは、[hooks.json](./hooks.json) ではなく、hook定義（`.github/hooks/<event-name>.json`・`.github/hooks/-repo-<event-name>.json`）の各要素の `bash` の書き方で決まる。Claude Codeと同じ振り分けなので、書き方と注意点は [.claude/README.md](../.claude/README.md#ランナーを通すかどうか) を参照。
+
+- 直接起動にしたい場合は、hook定義だけを書き換えればよく、`hooks.json` は変えない。
+- `.github/hooks` のhook定義を書き換えても、`hooks.json` のキー・ハッシュは変わらないため、hookを改めて信頼する必要はない（[hookの信頼](#hookの信頼)）。
+- すべてのhookを直接起動、または `.sh` から起動する構成では、ランナーと記録用のutilityは不要になる。必要なファイルは [hookランナーのREADME](../.github/hooks/helpers/runner/README.md#記録せずに直接起動する) を参照。
+
+例：一部のhookだけを使う別ソリューションで、`block_commands` と `load_copilot_instructions` だけを使う場合
+- `.github/hooks/preToolUse.json`・`.github/hooks/sessionStart.json` の書き方と `test_hook_configurations.py` の扱いは、Claude Codeと同じ（[.claude/README.md の例](../.claude/README.md#ランナーを通すかどうか)）。
+- `hooks.json` には、`PreToolUse` と `SessionStart` に、このリポジトリと同じアダプターのコマンド（`command`・`commandWindows`）だけを登録する。`PreToolUse` には `"matcher": "Bash"` を付けて、関係ないツールではアダプターを起動しないようにしてもよい（matcherにはCodexのツール名を書く。Codexはシェルのツール名を `Bash` に正規化して渡す。実機では未確認）。
+- `hooks.json` のイベントを減らしたり `matcher` を加えたりすると、hookのキー・ハッシュが変わるため、[setup_codex_hooks.py](./setup_codex_hooks.py) または `/hooks` で改めて信頼する（[hookの信頼](#hookの信頼)）。setup_codex_hooks.py は `hooks.json` から対象のイベントを読むため、そのまま使える。
+- [test_run_codex_hook.py](../.github/hooks/helpers/runner/test_run_codex_hook.py) は `hooks.json` がアダプターの対応する全イベントを登録していることを検証する。持ち込む場合は、構成に合わせて期待値を変える。
+
 ## 停止時の履歴
 `transcript_path` は公式にも非安定インターフェースとされている。アダプターは公開ソースのrollout JSONL（`type`、`payload`）を対象に、次の情報を一時的なCopilot形式の履歴に変換する。
 

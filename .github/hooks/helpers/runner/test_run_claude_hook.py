@@ -15,7 +15,7 @@ _repository_root = os.path.dirname(os.path.dirname(_hooks_directory))
 sys.path.insert(0, os.path.join(_hooks_directory, 'tests', 'helpers'))
 from hook_test_output import run_tests as _run_tests
 
-_RUNNER_FILES = ('run_hook.py', 'run_claude_hook.py', 'run_claude_hook.sh', 'adapted_hook_runtime.py')
+_RUNNER_FILES = ('run_hook.py', 'run_hook_script.py','run_claude_hook.py', 'run_claude_hook.sh', 'adapted_hook_runtime.py')
 _COPIED_UTILITIES = (
     'collect_json_string_values', 'get_state_path', 'hook_activity_state', 'parse_tool_calls', 'read_transcript_events',
 )
@@ -74,8 +74,10 @@ class RunClaudeHookTests(unittest.TestCase):
     def __hook_directory(self, event, hook_name, events_name='events'):
         return os.path.join(self.__hooks, 'helpers', events_name, event, hook_name)
 
-    def __add_hook(self, event, hook_name, matcher=None, output=None, exit_code=None, events_name='events'):
-        # 偽のhookを作り、イベントのhook定義に加える。
+    def __add_hook(
+        self, event, hook_name, matcher=None, output=None, exit_code=None, events_name='events', via_runner=True,
+    ):
+        # 偽のhookを作り、イベントのhook定義に加える。via_runnerがFalseなら、hookランナーを通さず直接起動する定義にする。
         directory = self.__hook_directory(event, hook_name, events_name)
         os.makedirs(directory)
         script_name = f'{hook_name}.py'
@@ -88,10 +90,11 @@ class RunClaudeHookTests(unittest.TestCase):
             with open(os.path.join(directory, 'exit-code.txt'), 'w', encoding='utf-8', newline='\n') as file:
                 file.write(str(exit_code))
         script = f'.github/hooks/helpers/{events_name}/{event}/{hook_name}/{script_name}'
+        runner = '.github/hooks/helpers/runner/run_hook.py ' if via_runner else ''
         entry = {
             'type': 'command',
-            'bash': f'python3 .github/hooks/helpers/runner/run_hook.py {script}',
-            'powershell': f'python .github/hooks/helpers/runner/run_hook.py {script}',
+            'bash': f'python3 {runner}{script}',
+            'powershell': f'python {runner}{script}',
         }
         if matcher is not None:
             entry['matcher'] = matcher
@@ -413,6 +416,45 @@ class RunClaudeHookTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(output['hookSpecificOutput']['permissionDecisionReason'], 'direct')
         self.assertEqual(self.__inputs('preToolUse', 'direct_hook')[0]['toolName'], 'bash')
+
+    def test_runs_direct_hook_in_process_without_runner_files(self):
+        # 実行スクリプトを直接起動する定義のhookは、hookランナーを通さずアダプターのプロセス内で実行し、記録しない。
+        # ランナーと記録用のutilityを置かない構成でも動く。
+        os.remove(os.path.join(self.__hooks, 'helpers', 'runner', 'run_hook.py'))
+        shutil.rmtree(os.path.join(self.__hooks, 'helpers', 'utilities', 'hook_activity_state'))
+        self.__add_hook(
+            'preToolUse', 'a_hook', output={'permissionDecision': 'deny', 'permissionDecisionReason': 'common'},
+            via_runner=False,
+        )
+        self.__add_hook(
+            'preToolUse', 'b_hook', output={'permissionDecision': 'deny', 'permissionDecisionReason': 'repository'},
+            events_name='-repo-events', via_runner=False,
+        )
+        # 子プロセスでなく、アダプターのプロセス内で実行されたことを確かめるため、親プロセスのIDを出力させる。
+        with open(
+            os.path.join(self.__hook_directory('preToolUse', 'a_hook'), 'a_hook.py'), 'a', encoding='utf-8', newline='\n',
+        ) as file:
+            file.write("sys.stderr.write(f'parent={os.getppid()}')\n")
+        result, output = self.__run_adapter('PreToolUse', tool_name='Bash', tool_input={'command': 'ls'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # このリポジトリ専用の定義、共通の定義の順に実行する。
+        self.assertEqual(output['hookSpecificOutput']['permissionDecisionReason'], 'repository\n\ncommon')
+        self.assertEqual(len(self.__inputs('preToolUse', 'b_hook', '-repo-events')), 1)
+        self.assertEqual(result.stderr.decode('utf-8'), f'parent={os.getpid()}')
+        self.assertFalse(os.path.exists(os.path.join(self.__temp_directory, 'ghc_agent_refinement')))
+
+    def test_direct_hook_with_invalid_script_path_does_not_block(self):
+        # 直接起動の定義でも、実行スクリプトの配置はhookランナーと同じ規則で検証する。
+        directory = self.__hook_directory('preToolUse', 'a_hook')
+        os.makedirs(directory)
+        with open(os.path.join(directory, 'other.py'), 'w', encoding='utf-8', newline='\n') as file:
+            file.write(_FAKE_HOOK)
+        script = '.github/hooks/helpers/events/preToolUse/a_hook/other.py'
+        self.__add_entry('preToolUse', {'type': 'command', 'bash': f'python3 {script}', 'powershell': f'python {script}'})
+        result, output = self.__run_adapter('PreToolUse', tool_name='Bash', tool_input={'command': 'ls'})
+        self.assertEqual((result.returncode, output), (1, None))
+        self.assertIn(b'Failed to resolve hook script', result.stderr)
+        self.assertEqual(self.__inputs('preToolUse', 'a_hook'), [])
 
     def test_rejects_invalid_input(self):
         self.__add_hook('preToolUse', 'a-hook')
