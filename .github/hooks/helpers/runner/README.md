@@ -14,6 +14,8 @@ JSONの `bash` には `python3 .github/hooks/helpers/runner/run_hook.py <実行�
 3. 受け取った標準出力・標準エラーをバイト列のまま中継し、hookの終了コードをそのまま返す。
 4. 入力の `sessionId` がUUIDとして読める場合、起動時刻・イベント名・hook名・機能したかどうかを `<一時フォルダー>/ghc_agent_refinement/hook_states/hook_activity/<セッションID>.sqlite3` に記録する。記録は [hook_activity_state.py](../utilities/hook_activity_state/hook_activity_state.py) で読み書きする。
 
+手順1・2（実行スクリプトの検証とプロセス内での実行）は [run_hook_script.py](./run_hook_script.py) にあり、本ランナー（[run_hook.py](./run_hook.py)）は手順3・4（中継と記録）を担う。アダプターは、記録しない直接起動のhookで run_hook_script.py だけを使う（[記録せずに直接起動する](#記録せずに直接起動する)）。
+
 ## 実行方式
 ### プロセス内で実行する理由
 Copilotは `timeoutSec` を超えたhookのプロセスを終了させる。hookを子プロセスとして起動すると、終了させられるのはランナーだけで、子のhookは取り残されて最後まで動くことがある。このとき、Copilotはタイムアウトとして扱って出力を捨てるのに、hookの副作用（状態ファイルへの書き込みなど）だけが後から残る。たとえば `block-*` 系のhookは「同じファイルの拒否は1回だけ」という状態を記録するため、拒否がエージェントに届かないまま記録だけが残り、次の同じ編集が素通りする。
@@ -70,7 +72,9 @@ hookごとにホスト向けのラッパーを作らず、イベントごとに�
 1. 対応するイベントのhook定義を、このリポジトリ専用の定義（`-repo-<event-name>.json`）、共通の定義（`<event-name>.json`）の順に読む。`matcher` があるhookは、変換後のツール名の全体に一致するものだけを対象にする。
 2. 対象のhookを定義順に1つずつ実行する。拒否や差し戻しを出力したhookがあっても、残りのhookを実行する。
    - 本ランナーを通すhookは、アダプターのプロセス内で本ランナーを呼び出して実行する。hookごとにPythonを起動しないため。
-   - 本ランナーを通さないhook（`check_python`・`block_commands`）は、hook定義のコマンド（Windowsでは `powershell`、それ以外では `bash`）のまま、リポジトリルートで子プロセスとして実行する。
+   - 実行スクリプトを直接起動するhook（`bash` が `python3 .github/hooks/helpers/events/...py` または `python3 .github/hooks/helpers/-repo-events/...py` だけのもの）は、本ランナーを通さず、アダプターのプロセス内で [run_hook_script.py](./run_hook_script.py) により実行する。起動と機能は記録しない（[記録せずに直接起動する](#記録せずに直接起動する)）。
+   - それ以外のhook（`check_python`・`block_commands` など）は、hook定義のコマンド（Windowsでは `powershell`、それ以外では `bash`）のまま、リポジトリルートで子プロセスとして実行する。
+   - 本ランナー（run_hook.py）は、本ランナーを通すhookがあるときにだけ読み込む。
 3. 各hookの出力を、ホストの形式の1つの出力にまとめる（[出力の集約](#出力の集約)）。
 
 ### 出力の集約
@@ -90,6 +94,23 @@ hookごとにホスト向けのラッパーを作らず、イベントごとに�
 ### 共通の制約
 - hook定義の `timeoutSec` は、本ランナーを通さないhookにだけ適用する。プロセス内で実行するhookは個別に止められず、全体がホストのhookのタイムアウトに従う。
 - アダプター自体がPythonで動くため、Pythonがない環境ではアダプターが起動できず、[check_python](../events/sessionStart/check_python/README.md) の案内も `block_commands` の拒否も働かない。
+
+### 記録せずに直接起動する
+hookの起動・機能の記録が不要な構成（このリポジトリを元にした別ソリューションで、一部のhookだけを使う場合など）では、hook定義の `bash` に `python3 <実行スクリプト>`、`powershell` に `python <実行スクリプト>` を記述し、本ランナーを通さず実行スクリプトを直接起動してよい。実行スクリプトの配置は本ランナーと同じ規則に従う。
+
+- Copilotは実行スクリプトを直接起動する。
+- アダプターは本ランナーを通さず、自身のプロセス内で実行する（[共通の実行](#共通の実行)）。実行スクリプトの検証とプロセス内での実行の方式は本ランナーと同じで、記録だけを行わない。検証に失敗した場合は原因を標準エラーに出力し、そのhookを終了コード2の異常終了として扱う。
+- すべてのhookを直接起動（または `block_commands` のように `.sh`・`.cmd` から起動）する場合、本ランナー（run_hook.py）と記録用のutility（[hook_activity_state](../utilities/hook_activity_state/hook_activity_state.py)・[get_state_path](../utilities/get_state_path/get_state_path.py)）は不要になる。必要なファイルは、この節の末尾の表のとおり。
+- 記録を読む [debug_add_response_footer](../events/agentStop/debug_add_response_footer/README.md) は、直接起動したhookを表示しない。
+- このリポジトリのhook定義は、すべてのhookを記録するため本ランナーを通す（[test_hook_configurations.py](../../tests/test_hook_configurations.py) で検証する）。別ソリューションで直接起動の定義にする場合は、同じテストの期待値も合わせる。
+
+本ランナーを使わない構成で必要なファイルは次のとおり。各hookが読み込むutilityは別に必要。
+
+|アダプター|必要なファイル|
+|--|--|
+|共通|[adapted_hook_runtime.py](./adapted_hook_runtime.py)・[run_hook_script.py](./run_hook_script.py)|
+|Claude Code|[run_claude_hook.sh](./run_claude_hook.sh)・[run_claude_hook.py](./run_claude_hook.py) と、run_claude_hook.py が読み込むutility（[collect_json_string_values](../utilities/collect_json_string_values/collect_json_string_values.py)・[parse_tool_calls](../utilities/parse_tool_calls/parse_tool_calls.py)）|
+|Codex|[run_codex_hook.py](./run_codex_hook.py) と、run_codex_hook.py が読み込むutility（[collect_json_string_values](../utilities/collect_json_string_values/collect_json_string_values.py)）|
 
 ## 備考
 - 記録に失敗しても、hookの出力と終了コードは変えない。失敗の原因は標準エラーに出力する。

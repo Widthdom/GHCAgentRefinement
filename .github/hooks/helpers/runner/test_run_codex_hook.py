@@ -38,7 +38,7 @@ class RunCodexHookTests(unittest.TestCase):
         self.__hooks = os.path.join(self.__root, '.github', 'hooks')
         self.__runner = os.path.join(self.__hooks, 'helpers', 'runner')
         os.makedirs(self.__runner)
-        for name in ('run_hook.py', 'adapted_hook_runtime.py', 'run_codex_hook.py'):
+        for name in ('run_hook.py', 'run_hook_script.py', 'adapted_hook_runtime.py', 'run_codex_hook.py'):
             shutil.copy(os.path.join(_script_directory, name), self.__runner)
         for name in ('get_state_path', 'hook_activity_state', 'collect_json_string_values'):
             target = os.path.join(self.__hooks, 'helpers', 'utilities', name)

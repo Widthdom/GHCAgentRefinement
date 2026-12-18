@@ -17,7 +17,6 @@ _hooks_directory = os.path.dirname(_helpers_directory)
 sys.path.insert(0, os.path.join(_hooks_directory, 'tests', 'helpers'))
 from hook_test_output import run_tests as _run_tests
 
-_runner_path = os.path.join(_script_directory, 'run_hook.py')
 _state_helper_path = os.path.join(_helpers_directory, 'utilities', 'hook_activity_state', 'hook_activity_state.py')
 _COPIED_UTILITIES = ('hook_activity_state', 'get_state_path')
 
@@ -63,7 +62,8 @@ class RunHookTests(unittest.TestCase):
         self.__repository = os.path.join(self.__root, 'repository')
         self.__helpers = os.path.join(self.__repository, '.github', 'hooks', 'helpers')
         os.makedirs(os.path.join(self.__helpers, 'runner'))
-        shutil.copy(_runner_path, os.path.join(self.__helpers, 'runner', 'run_hook.py'))
+        for filename in ('run_hook.py', 'run_hook_script.py'):
+            shutil.copy(os.path.join(_script_directory, filename), os.path.join(self.__helpers, 'runner', filename))
         # 記録の読み書きに使うutilityと、それが読み込むutilityを複製する。
         for utility in _COPIED_UTILITIES:
             os.makedirs(os.path.join(self.__helpers, 'utilities', utility))

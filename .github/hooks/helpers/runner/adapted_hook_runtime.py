@@ -8,10 +8,15 @@ from datetime import datetime, timezone
 
 # アダプター共通のhook定義の読込・順次実行・判定の集約と、変換したトランスクリプトの仕上げ・書き出し。
 _runner_directory = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _runner_directory)
+from run_hook_script import resolve_hook_script as _resolve_hook_script, run_hook_script as _run_hook_script
+
 _hooks_directory = os.path.dirname(os.path.dirname(_runner_directory))
 _repository_root = os.path.dirname(os.path.dirname(_hooks_directory))
 _runner_path = os.path.join(_runner_directory, 'run_hook.py')
 _RUNNER_COMMAND_PREFIX = 'python3 .github/hooks/helpers/runner/run_hook.py '
+# hookランナーを通さず、実行スクリプトを直接起動するコマンド。グループ1は実行スクリプトのパス。
+_DIRECT_COMMAND_PATTERN = re.compile(r'python3 (\.github/hooks/helpers/(?:events|-repo-events)/\S+\.py)')
 # 複数のagentStop hookの差し戻しを1つの `reason` にまとめるときの区切り。
 # アダプターはトランスクリプトの変換時に同じ区切りで分け、hookごとの差し戻しに戻す。
 BLOCK_REASON_SEPARATOR = '\n\n---\n\n'
@@ -46,6 +51,22 @@ def _run_in_process(run_hook, script, hook_input_bytes):
         return exit_code, stdout_buffer.getvalue()
     finally:
         sys.stdin, sys.stdout, sys.argv = saved
+
+
+def _run_script_in_process(script, hook_input_bytes):
+    # 直接起動するhookを、hookランナーを通さずこのプロセス内で実行する。起動の記録は行わない。
+    # 戻り値は (終了コード, 標準出力のバイト列)。標準エラーはそのまま中継する。
+    # パスの検証に失敗した場合は、hookランナーと同じく終了コード2にする。
+    try:
+        script_path, _, _ = _resolve_hook_script(script)
+    except (ValueError, OSError) as ex:
+        print(f'Failed to resolve hook script: {ex}', file=sys.stderr)
+        return 2, b''
+    exit_code, output_bytes, error_bytes = _run_hook_script(script_path, hook_input_bytes)
+    sys.stderr.flush()
+    sys.stderr.buffer.write(error_bytes)
+    sys.stderr.buffer.flush()
+    return exit_code, output_bytes
 
 
 def _run_command(entry, hook_input_bytes):
@@ -152,9 +173,6 @@ def write_transcript_events(directory, events):
 def run_hook_entries(entries, hook_input):
     # (出力のリスト, 異常終了があったか) を返す。
     os.chdir(_repository_root)
-    # ランナーはモジュール直下に状態を持たないため、読み込んだものを使い回してよい。
-    sys.path.insert(0, _runner_directory)
-    from run_hook import main as run_hook
     hook_input_bytes = json.dumps(hook_input, ensure_ascii=False).encode('utf-8')
     outputs = []
     failed = False
@@ -163,9 +181,15 @@ def run_hook_entries(entries, hook_input):
         if 'matcher' in entry and isinstance(tool_name, str) and not re.fullmatch(entry['matcher'], tool_name):
             continue
         if entry['bash'].startswith(_RUNNER_COMMAND_PREFIX):
+            # hookランナーは、それを使うhook定義があるときだけ読み込む。記録を使わない構成では、
+            # ランナーと記録用のutility（hook_activity_state など）を置かなくても動くようにするため。
+            # ランナーはモジュール直下に状態を持たないため、読み込んだものを使い回してよい。
+            from run_hook import main as run_hook
             exit_code, output_bytes = _run_in_process(
                 run_hook, entry['bash'].removeprefix(_RUNNER_COMMAND_PREFIX), hook_input_bytes,
             )
+        elif match := _DIRECT_COMMAND_PATTERN.fullmatch(entry['bash']):
+            exit_code, output_bytes = _run_script_in_process(match.group(1), hook_input_bytes)
         else:
             exit_code, output_bytes = _run_command(entry, hook_input_bytes)
         failed = failed or exit_code != 0

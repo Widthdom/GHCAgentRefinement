@@ -26,6 +26,26 @@ hookごとに互換処理を入れると、すべてのhookが2つの形式を�
 2. Stopでは、Claude CodeのトランスクリプトをCopilotのイベント履歴（`events.jsonl`）の形式に変換して一時フォルダーに書き、そのパスを `transcriptPath` として渡す（[トランスクリプトの変換](#トランスクリプトの変換)）。一時フォルダーはhookの実行後に削除する。
 3. hook定義を読み、対象のhookを定義順に1つずつ実行して、出力をClaude Codeの形式の1つの出力にまとめる（[hookランナーのREADME](../.github/hooks/helpers/runner/README.md#共通の実行) を参照）。
 
+### ランナーを通すかどうか
+各hookをhookランナー（[run_hook.py](../.github/hooks/helpers/runner/run_hook.py)）経由で実行するかどうかは、`settings.json` ではなく、hook定義（`.github/hooks/<event-name>.json`・`.github/hooks/-repo-<event-name>.json`）の各要素の `bash` の書き方で決まる。ランナーを通さず直接起動にしたい場合は、hook定義を書き換えればよく、`settings.json` は変えない。判定はhookごとに行うため、同じファイル（例：`preToolUse.json`）の中で、あるhookはランナー経由、別のhookは直接起動、と書き分けてもよい。
+
+|hook定義の `bash`|アダプターでの実行|起動・機能の記録|
+|--|--|--|
+|`python3 .github/hooks/helpers/runner/run_hook.py <実行スクリプト>`|ランナー経由で、アダプターのプロセス内で実行する。|あり|
+|`python3 .github/hooks/helpers/events/<イベント名>/<hook名>/<hook名>.py`（`-repo-events` も同じ）|ランナーを通さず、[run_hook_script.py](../.github/hooks/helpers/runner/run_hook_script.py) でアダプターのプロセス内で実行する。|なし|
+|それ以外（`block_commands.sh` など）|hook定義のコマンドのまま、子プロセスで実行する。|なし|
+
+- 直接起動として扱うのは、`python3 ` の後に実行スクリプトのパスだけが続く場合に限る。`/usr/bin/python3` のようなフルパスや引数を付けると、子プロセスでの実行になる。
+- Windowsでも、`powershell` ではなく `bash` の書き方で判定する。
+- Copilotは、hook定義のコマンドをそのまま実行する。このため、同じ書き分けで、Copilotでも記録するかどうかが決まる。
+- すべてのhookを直接起動、または `.sh` から起動する構成では、ランナーと記録用のutilityは不要になる。必要なファイルは [hookランナーのREADME](../.github/hooks/helpers/runner/README.md#記録せずに直接起動する) を参照。
+
+例：一部のhookだけを使う別ソリューションで、`block_commands` と `load_copilot_instructions` だけを使う場合
+- `settings.json` には、`PreToolUse` と `SessionStart` に、このリポジトリと同じ起動スクリプトのコマンドだけを登録する。`PreToolUse` には `"matcher": "Bash|PowerShell"` を付けて、関係ないツールではアダプターを起動しないようにしてもよい（matcherにはClaude Codeのツール名を書く）。
+- `.github/hooks/preToolUse.json` には、`block_commands` の定義をこのリポジトリのまま書く（`.sh` から起動する）。
+- `.github/hooks/sessionStart.json` には、`load_copilot_instructions` を直接起動の形（`python3 .github/hooks/helpers/events/sessionStart/load_copilot_instructions/load_copilot_instructions.py`）で書く。
+- [test_run_claude_hook.py](../.github/hooks/helpers/runner/test_run_claude_hook.py) は `settings.json` がアダプターの対応する全イベントを登録していることを、[test_hook_configurations.py](../.github/hooks/tests/test_hook_configurations.py) はhook定義がランナー経由であることを検証する。持ち込む場合は、構成に合わせて期待値を変える。
+
 ### イベントの対応
 |Claude Code|Copilot SDK|備考|
 |--|--|--|
